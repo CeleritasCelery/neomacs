@@ -9,6 +9,7 @@ use expect_test::expect;
 /// Start a background daemon of the editor under test, wait for its launcher,
 /// and return the launcher's status with what the daemon says about itself.
 /// The daemon waits for the `go` file, so it exits only after its launcher.
+/// It also exits when the directory is gone, so a failed test leaves none.
 fn daemon_report(options: &str) -> String {
     format!(
         r#"(let* ((dir (file-name-as-directory (make-temp-file "nvd" t)))
@@ -19,6 +20,8 @@ fn daemon_report(options: &str) -> String {
                    `(run-with-timer
                      0.05 0.05
                      (lambda ()
+                       ;; The test gave up and removed its directory.
+                       (unless (file-directory-p ,dir) (kill-emacs))
                        (when (file-exists-p ,(concat dir "go"))
                          (with-temp-file ,(concat dir "partial")
                            (prin1
