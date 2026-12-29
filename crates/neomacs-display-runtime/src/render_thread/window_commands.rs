@@ -21,8 +21,10 @@ impl RenderApp {
         }
     }
 
-    fn remove_pending_child_subtree(&mut self, frame_id: u64) {
-        let mut subtree = std::collections::HashSet::from([frame_id]);
+    fn remove_pending_child_subtree(
+        &mut self,
+        mut subtree: std::collections::HashSet<u64>,
+    ) -> std::collections::HashSet<u64> {
         loop {
             let before = subtree.len();
             for (&id, state) in &self.pending_child_frames {
@@ -41,6 +43,7 @@ impl RenderApp {
         }
         self.pending_child_frames
             .retain(|id, _| !subtree.contains(id));
+        subtree
     }
 
     pub(super) fn handle_window(&mut self, cmd: WindowCommand) {
@@ -617,7 +620,15 @@ impl RenderApp {
                     "child_frame_lifecycle: render_thread_remove_command"
                 );
                 let mut retirements = Vec::new();
+                let mut subtree = std::collections::HashSet::from([frame_id]);
                 self.frame_windows.for_each_top_level_window_mut(|window| {
+                    subtree.extend(
+                        window
+                            .render
+                            .compositor
+                            .child_frames
+                            .subtree_frame_ids(frame_id),
+                    );
                     for presentation in window.render.child_subtree_presentations(frame_id) {
                         if let Some(presentation) =
                             window.render.route_presentation_retirement(presentation)
@@ -629,7 +640,8 @@ impl RenderApp {
                 let (_, focus_transitions) = self
                     .frame_windows
                     .remove_child_frame_from_top_level_windows(frame_id);
-                self.remove_pending_child_subtree(frame_id);
+                let subtree = self.remove_pending_child_subtree(subtree);
+                self.frame_stacking.unfocus_children(&subtree);
                 for transition in focus_transitions {
                     self.apply_intra_window_focus_transition(transition);
                 }

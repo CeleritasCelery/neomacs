@@ -987,6 +987,34 @@ fn focus_request_waits_for_the_raise_sent_before_it() {
     assert!(app.frame_stacking.references_frame(0x1000));
 }
 
+/// `(progn (raise-frame root) (x-focus-frame child) (make-frame-invisible child))`
+#[test]
+fn queued_child_focus_goes_to_the_root_when_the_child_is_removed() {
+    use crate::thread_comm::{FrameStackingRequest, WindowFocusActivation, WindowFocusTarget};
+    let mut app = make_test_app();
+    app.handle_window(WindowCommand::AdoptPrimaryFrame {
+        frame: FrameRef::Frame(0x1000),
+    });
+    app.handle_window(WindowCommand::FrameStacking(FrameStackingRequest::Raise {
+        frame: FrameRef::Frame(0x1000),
+        focus: true,
+    }));
+    for child in [0x2000, 0x3000] {
+        app.handle_window(WindowCommand::FocusWindow {
+            target: WindowFocusTarget::Child {
+                root_frame: FrameRef::Frame(0x1000),
+                child_frame: FrameRef::Frame(child),
+            },
+            activation: WindowFocusActivation::ActivateNative,
+        });
+    }
+
+    app.handle_window(WindowCommand::RemoveChildFrame { frame_id: 0x2000 });
+
+    assert!(!app.frame_stacking.references_frame(0x2000));
+    assert!(app.frame_stacking.references_frame(0x3000));
+}
+
 #[test]
 fn pending_dirty_primary_window_is_not_redrawable_active_work() {
     let mut app = make_test_app();

@@ -63,6 +63,22 @@ impl FrameStackingQueue {
         follows_raise
     }
 
+    /// Send queued focus requests for hidden or deleted child frames to their
+    /// root, which is where the keyboard goes when a focused child is removed.
+    pub(crate) fn unfocus_children(&mut self, removed: &std::collections::HashSet<u64>) {
+        for request in &mut self.0 {
+            if let QueuedRequest::Focus { target, .. } = request
+                && let WindowFocusTarget::Child {
+                    root_frame,
+                    child_frame,
+                } = *target
+                && removed.contains(&child_frame.raw_id())
+            {
+                *target = WindowFocusTarget::TopLevel { frame: root_frame };
+            }
+        }
+    }
+
     /// True if any queued request names `frame_id`, as the sibling of a restack
     /// too.
     pub(crate) fn references_frame(&self, frame_id: u64) -> bool {
