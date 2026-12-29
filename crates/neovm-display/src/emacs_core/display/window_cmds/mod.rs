@@ -10660,14 +10660,16 @@ fn x_create_frame_impl_prepared(
             false,
             include_tool_bar,
         )?;
-    } else if initial_text_size.is_none() && parsed.width.is_some() {
+    } else if initial_text_size.is_none()
+        && let Some(width) = parsed.width
+    {
         // `width` is the text width. The box chosen above has no room yet for
         // the fringes, the scroll bar and the dividers that the frame's
         // parameters reserved since.
         let frame = frames.get_mut(fid).expect("new graphical frame exists");
-        let text_width = width_px.saturating_sub(2 * internal_border_width);
-        let reserved = frame.width.saturating_sub(frame_text_width_pixels(frame));
-        frame.width = text_width.saturating_add(reserved);
+        // Columns are those of the font opened for this frame.
+        let text_width = frame_size_param_to_pixels(width, frame.char_width);
+        frame.width = text_width.saturating_add(frame.non_text_width());
         frame.sync_window_area_bounds();
     }
     if !is_child_frame && initial_text_size.is_none() && parsed.height.is_some() {

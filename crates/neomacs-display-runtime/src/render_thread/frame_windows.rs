@@ -3184,7 +3184,7 @@ impl GuiFrameWindowState {
         comms: &crate::thread_comm::RenderComms,
         snapshot: neomacs_display_protocol::tool_bar::NativeToolBarSnapshot,
     ) {
-        self.adopt_live_scale();
+        self.adopt_live_scale(comms);
         let target_fid = self.render.emacs_frame_id;
         let FrameLifecycle::Active { native, .. } = &mut self.lifecycle else {
             host.queue_pending_snapshot(snapshot);
@@ -3320,7 +3320,7 @@ impl GuiFrameWindowState {
     /// move to another screen comes later, and a size measured in between would
     /// mix the pixels of both screens.
     #[cfg(target_os = "macos")]
-    fn adopt_live_scale(&mut self) {
+    fn adopt_live_scale(&mut self, comms: &crate::thread_comm::RenderComms) {
         let FrameLifecycle::Active { native, .. } = &self.lifecycle else {
             return;
         };
@@ -3332,6 +3332,19 @@ impl GuiFrameWindowState {
         let size = native.window.surface_size();
         self.pending_scale_factor = Some(raw_scale);
         self.handle_resize(size.width, size.height);
+        // The later event may find nothing left to change.
+        let emacs_frame_id = self.render.emacs_frame_id;
+        let scale_factor = self.scale_factor();
+        let (width, height) = self.content_size();
+        let (width, height) =
+            super::state::emacs_pixels_from_window_size(width, height, scale_factor);
+        self.note_published_content_size(emacs_frame_id, width, height, scale_factor);
+        comms.send_input(crate::thread_comm::InputEvent::WindowResize {
+            emacs_frame_id,
+            width,
+            height,
+            scale_factor,
+        });
     }
 
     pub fn handle_resize(&mut self, width: u32, height: u32) {

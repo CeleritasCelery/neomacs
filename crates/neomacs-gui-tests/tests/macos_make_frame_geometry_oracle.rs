@@ -77,6 +77,10 @@ fn observe(root: &Path, name: &str, binary: &Path) -> String {
     assert!(!result.timed_out, "{context}");
     assert_eq!(result.exit_code, Some(0), "{context}");
     assert!(output.contains("MAC-PASS"), "{context}");
+    assert!(
+        !output.lines().any(|line| line.starts_with("error ")),
+        "{context}"
+    );
     output
 }
 

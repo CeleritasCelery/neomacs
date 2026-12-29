@@ -4600,6 +4600,59 @@ fn x_create_frame_gives_a_later_window_its_columns_and_position() {
     assert_eq!(*positions.borrow(), vec![(placed, 500, 400)]);
 }
 
+/// GNU `gui_figure_window_size` (`src/frame.c:6708`) counts columns in the
+/// new frame's own font and adds the decorations beside them, even when those
+/// are wider than the text.
+#[test]
+fn x_create_frame_counts_columns_in_its_own_font_beside_wide_fringes() {
+    crate::test_utils::init_test_tracing();
+    let mut ev = Context::new(crate::test_utils::unit_runtime());
+    let scratch = ev.edit.buffers.create_buffer("*scratch*");
+    let first = ev
+        .frame_manager_mut()
+        .create_frame("first", 960, 640, scratch);
+    ev.frame_manager_mut()
+        .get_mut(first)
+        .expect("first frame")
+        .install_backend_less_gui_kind(WindowSystemKind::X);
+    ev.set_display_host(Box::new(RecordingDisplayHost::with_resolved_frame_font(
+        resolved_frame_font(
+            "JetBrains Mono",
+            "JetBrainsMono-Regular",
+            180,
+            FontPxProbeResult {
+                pixel_size: 26,
+                height: 34,
+                ascent: 26,
+                descent: 8,
+                max_width: 15,
+                space_width: 15,
+                average_width: 15,
+            },
+        ),
+    )));
+
+    let mut text_width = |columns: i64, fringe: i64, font: Option<&str>| {
+        let mut params = vec![
+            Value::cons(Value::symbol("name"), Value::string("GUI")),
+            Value::cons(Value::symbol("width"), Value::fixnum(columns)),
+            Value::cons(Value::symbol("height"), Value::fixnum(10)),
+            Value::cons(Value::symbol("left-fringe"), Value::fixnum(fringe)),
+            Value::cons(Value::symbol("right-fringe"), Value::fixnum(fringe)),
+        ];
+        params.extend(font.map(|font| Value::cons(Value::symbol("font"), Value::string(font))));
+        let created =
+            super::builtin_x_create_frame(&mut ev, &[Value::list(params)]).expect("x-create-frame");
+        let id = crate::window::FrameId(created.as_frame_id().expect("frame"));
+        let frame = ev.frame_manager().get(id).expect("created frame");
+        (super::frame_text_width_pixels(frame), frame.char_width)
+    };
+
+    let (width, char_width) = text_width(10, 100, None);
+    assert_eq!(width, 10 * char_width as u32);
+    assert_eq!(text_width(40, 8, Some("JetBrains Mono-18")), (600, 15.0));
+}
+
 #[test]
 fn x_create_frame_reserves_tab_bar_space_above_root_window() {
     crate::test_utils::init_test_tracing();
