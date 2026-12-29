@@ -4038,7 +4038,7 @@ pub(crate) struct PendingWindow {
     /// Outer position requested before the native window exists.
     pub position: Option<(i32, i32)>,
     /// Activation requested before the native window exists.
-    pub focus: bool,
+    pub focus: Option<crate::thread_comm::WindowFocusActivation>,
     /// Logical child-frame focus requested before the native window exists.
     pub input_focus: WindowInputFocus,
     /// Native window appearance requested before the window exists.
@@ -4047,6 +4047,19 @@ pub(crate) struct PendingWindow {
     pub transparent_titlebar: Option<bool>,
     /// Optional initial linear frame background + alpha for pre-reveal styling.
     pub background: Option<neomacs_display_protocol::Color>,
+}
+
+/// GNU `ns_make_frame_key_window` (`src/nsfns.m:690`). Only AppKit has a key
+/// window that is separate from the active and the front window.
+fn make_key_window(window: &dyn Window) {
+    #[cfg(target_os = "macos")]
+    if let Some(mtm) = objc2::MainThreadMarker::new()
+        && let Some(window) = crate::window_icon::macos_ns_window(window, mtm)
+    {
+        window.makeKeyWindow();
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
 }
 
 impl GuiFrameWindowManager {
@@ -4392,7 +4405,7 @@ impl GuiFrameWindowManager {
             override_redirect,
             visibility,
             position: None,
-            focus: false,
+            focus: None,
             input_focus: WindowInputFocus::RootFrame,
             appearance: self.chrome_defaults.appearance,
             transparent_titlebar: self.chrome_defaults.transparent_titlebar,
@@ -4587,16 +4600,9 @@ impl GuiFrameWindowManager {
             && let Some(window_state) = self.windows.get_mut(&key)
         {
             let transition = window_state.set_input_focus(desired_focus);
-            #[cfg(target_os = "macos")]
-            if activation == WindowFocusActivation::KeyWindowOnly
-                && let Some(window) = window_state.window()
-                && let Some(mtm) = objc2::MainThreadMarker::new()
-                && let Some(window) = crate::window_icon::macos_ns_window(window.as_ref(), mtm)
-            {
-                window.makeKeyWindow();
-            }
+            let window = window_state.window().cloned();
             if activate_native {
-                match window_state.window().cloned() {
+                match window {
                     Some(window) => {
                         window.focus_window();
                         self.clear_deferred_focus();
@@ -4607,6 +4613,11 @@ impl GuiFrameWindowManager {
                         self.clear_pending_create_focus();
                     }
                 }
+            } else if activation == WindowFocusActivation::KeyWindowOnly
+                && let Some(window) = window
+            {
+                make_key_window(window.as_ref());
+                self.clear_deferred_focus();
             }
             return FocusWindowOutcome::Applied { transition };
         }
@@ -4618,17 +4629,19 @@ impl GuiFrameWindowManager {
         {
             return FocusWindowOutcome::Unknown;
         }
-        if activate_native {
+        // Both kinds choose the key window, so the latest request wins.
+        let chooses_key_window = activation != WindowFocusActivation::LogicalOnly;
+        if chooses_key_window {
             self.pending_primary_focus = false;
         }
         for pending in self.pending_creates.iter_mut() {
             if pending.emacs_frame_id == pending_root_id {
                 pending.input_focus = desired_focus;
-                if activate_native {
-                    pending.focus = true;
+                if chooses_key_window {
+                    pending.focus = Some(activation);
                 }
-            } else if activate_native {
-                pending.focus = false;
+            } else if chooses_key_window {
+                pending.focus = None;
             }
         }
         FocusWindowOutcome::Applied { transition: None }
@@ -4653,7 +4666,7 @@ impl GuiFrameWindowManager {
 
     fn clear_pending_create_focus(&mut self) {
         for pending in self.pending_creates.iter_mut() {
-            pending.focus = false;
+            pending.focus = None;
         }
     }
 
@@ -4959,10 +4972,17 @@ impl GuiFrameWindowManager {
                             native.window.as_ref(),
                             presentation_policy.post_configure_reveal(req.visibility),
                         );
-                        if req.focus {
-                            // Activation requested before the window existed; GNU's
-                            // Fx_focus_frame focuses a window that already exists.
-                            native.window.focus_window();
+                        // Focus requested before the window existed; GNU's
+                        // Fx_focus_frame focuses a window that already exists.
+                        use crate::thread_comm::WindowFocusActivation;
+                        match req.focus {
+                            Some(WindowFocusActivation::ActivateNative) => {
+                                native.window.focus_window()
+                            }
+                            Some(WindowFocusActivation::KeyWindowOnly) => {
+                                make_key_window(native.window.as_ref())
+                            }
+                            Some(WindowFocusActivation::LogicalOnly) | None => {}
                         }
                         state.os_focused = native.window.has_focus();
                         native.refresh_content_geometry();

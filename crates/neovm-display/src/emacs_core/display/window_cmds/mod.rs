@@ -10858,13 +10858,15 @@ fn make_replacement_frame_key(
     use neovm_eval::emacs_core::eval::frame_host::{
         FrameFocusActivation, FrameFocusTarget, FrameHostRequest,
     };
-    let symbol_mode = eval.symbol_mode();
-    let is_ns = eval
-        .frame_manager()
-        .get(replacement)
-        .and_then(|frame| frame.effective_window_system())
-        .is_some_and(|system| system.is_symbol_named("ns", symbol_mode));
-    if !is_ns {
+    // `window-system` is `neo` on macOS too, so ask for the native backend.
+    let is_cocoa = eval.frame_manager().get(replacement).is_some_and(|frame| {
+        matches!(
+            frame.display_identity(),
+            neovm_eval::emacs_core::eval::data::window_state::FrameDisplayIdentity::Graphical(identity)
+                if identity.backend() == neomacs_display_protocol::GraphicalBackend::Cocoa
+        )
+    });
+    if !is_cocoa {
         return Ok(());
     }
     let root = eval
@@ -10879,11 +10881,14 @@ fn make_replacement_frame_key(
             child_frame: replacement.0,
         }
     };
-    eval.frame_host(FrameHostRequest::Focus {
-        target,
-        activation: FrameFocusActivation::KeyWindowOnly,
-    })?;
-    Ok(())
+    // The old frame is half deleted here, so this must not be canceled either.
+    release_native_frame(
+        eval,
+        FrameHostRequest::Focus {
+            target,
+            activation: FrameFocusActivation::KeyWindowOnly,
+        },
+    )
 }
 
 pub(crate) fn delete_frame_owned(

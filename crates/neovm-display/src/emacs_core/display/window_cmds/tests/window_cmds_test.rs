@@ -4500,30 +4500,39 @@ fn delete_frame_destroys_top_level_gui_window_from_display_host() {
 /// GNU `delete_frame` (`src/frame.c:2811-2822`): on macOS the frame selected
 /// instead becomes the key window. Other window systems choose for themselves.
 #[test]
-fn delete_frame_makes_the_replacement_key_only_on_ns() {
+fn delete_frame_makes_the_replacement_key_only_on_cocoa() {
     use neovm_eval::emacs_core::eval::{GuiFrameFocusActivation, GuiFrameFocusTarget};
     crate::test_utils::init_test_tracing();
-    for (window_system, delete_selected) in [("ns", true), ("ns", false), ("x", true)] {
+    use neomacs_display_protocol::{GraphicalBackend, GraphicalDisplayIdentity};
+    // `window-system` is `neo` for both backends.
+    for (backend, delete_selected) in [
+        (GraphicalBackend::Cocoa, true),
+        (GraphicalBackend::Cocoa, false),
+        (GraphicalBackend::Wayland, true),
+    ] {
         let mut ev = Context::new(crate::test_utils::unit_runtime());
         let scratch = ev.edit.buffers.create_buffer("*scratch*");
         let [kept, deleted] = ["kept", "deleted"].map(|name| {
             let id = ev.frame_manager_mut().create_frame(name, 800, 500, scratch);
-            ev.frame_manager_mut()
-                .get_mut(id)
-                .expect("gui frame")
-                .set_window_system(Some(Value::symbol(window_system)));
+            let frame = ev.frame_manager_mut().get_mut(id).expect("gui frame");
+            frame.set_window_system(Some(Value::symbol("neo")));
+            frame.set_display_identity(crate::window::FrameDisplayIdentity::Graphical(
+                GraphicalDisplayIdentity::named(backend, "test").expect("display name"),
+            ));
             id
         });
         ev.frame_manager_mut()
             .select_frame(if delete_selected { deleted } else { kept });
         let host = RecordingDisplayHost::new();
         let focus_requests = host.focus_requests.clone();
+        let order = host.focus_and_destroy_order.clone();
         ev.set_display_host(Box::new(host));
 
         crate::emacs_core::frame::builtin_delete_frame(&mut ev, &[Value::make_frame(deleted.0)])
             .expect("delete frame");
 
-        let expected = if window_system == "ns" && delete_selected {
+        let is_key = backend == GraphicalBackend::Cocoa && delete_selected;
+        let expected = if is_key {
             vec![(
                 GuiFrameFocusTarget::TopLevel(kept),
                 GuiFrameFocusActivation::KeyWindowOnly,
@@ -4534,8 +4543,14 @@ fn delete_frame_makes_the_replacement_key_only_on_ns() {
         assert_eq!(
             *focus_requests.borrow(),
             expected,
-            "{window_system} {delete_selected}"
+            "{backend:?} {delete_selected}"
         );
+        let expected_order: &[&str] = if is_key {
+            &["focus", "destroy"]
+        } else {
+            &["destroy"]
+        };
+        assert_eq!(*order.borrow(), expected_order, "{backend:?}");
     }
 }
 

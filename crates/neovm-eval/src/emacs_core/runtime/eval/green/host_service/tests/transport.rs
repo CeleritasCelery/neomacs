@@ -447,6 +447,14 @@ fn cancellation_deferral_follows_request_and_reason_classification() {
     use crate::host_effect::contracts::{FrameHostRequest, MainJobRequest, MainJobTestProbe};
     for (native, reason, held) in [
         (
+            OwnedNativeData::FrameHostRequest(FrameHostRequest::Focus {
+                target: crate::host_effect::contracts::FrameFocusTarget::TopLevel { frame: 7 },
+                activation: crate::host_effect::contracts::FrameFocusActivation::KeyWindowOnly,
+            }),
+            CancelReason::TargetQuit,
+            true,
+        ),
+        (
             OwnedNativeData::FrameHostRequest(FrameHostRequest::Destroy { frame: 7 }),
             CancelReason::OwnerEnded,
             false,

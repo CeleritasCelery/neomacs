@@ -61,6 +61,8 @@ pub mod window_cmds_host {
                 )>,
             >,
         >,
+        /// Focus requests and window destruction, in the order they arrived.
+        pub focus_and_destroy_order: Rc<RefCell<Vec<&'static str>>>,
         pub title_changes: Rc<RefCell<Vec<(crate::window::FrameId, String)>>>,
         pub icon_changes: Rc<
             RefCell<
@@ -292,6 +294,7 @@ pub mod window_cmds_host {
             activation: neovm_eval::emacs_core::eval::GuiFrameFocusActivation,
         ) -> Result<(), String> {
             self.focus_requests.borrow_mut().push((target, activation));
+            self.focus_and_destroy_order.borrow_mut().push("focus");
             if self.fail_focus_sync.get() {
                 return Err("focus channel closed".into());
             }
@@ -370,6 +373,7 @@ pub mod window_cmds_host {
 
         fn destroy_gui_frame(&mut self, frame_id: crate::window::FrameId) -> Result<(), String> {
             self.destroyed_gui_frames.borrow_mut().push(frame_id);
+            self.focus_and_destroy_order.borrow_mut().push("destroy");
             Ok(())
         }
 

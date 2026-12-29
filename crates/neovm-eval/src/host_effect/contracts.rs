@@ -608,6 +608,11 @@ impl FrameHostRequest {
                 | Self::FocusRedirects(_)
                 | Self::DestroyShaderSurface(_)
                 | Self::ReleaseOpeningGuiFrameClaim { .. }
+                // Only `delete-frame` sends this, halfway through the deletion.
+                | Self::Focus {
+                    activation: FrameFocusActivation::KeyWindowOnly,
+                    ..
+                }
         )
     }
 }

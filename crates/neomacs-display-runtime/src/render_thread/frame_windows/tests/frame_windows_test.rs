@@ -1931,7 +1931,7 @@ fn focus_before_native_creation_is_kept_for_the_new_window() {
     assert!(
         mgr.pending_creates
             .iter()
-            .any(|pending| pending.emacs_frame_id == 7 && pending.focus)
+            .any(|pending| pending.emacs_frame_id == 7 && pending.focus.is_some())
     );
     assert_eq!(
         mgr.focus(
@@ -1942,6 +1942,47 @@ fn focus_before_native_creation_is_kept_for_the_new_window() {
         ),
         FocusWindowOutcome::Unknown,
         "unknown frame ids are not focusable"
+    );
+}
+
+/// `delete-frame` makes the next frame key. That request is newer than the
+/// focus of a frame that still waits for its window.
+#[test]
+fn key_window_request_replaces_older_deferred_focus() {
+    use crate::thread_comm::{FrameRef, WindowFocusActivation, WindowFocusTarget};
+    let mut mgr = GuiFrameWindowManager::new();
+    for (id, title) in [(7, "replacement"), (9, "new")] {
+        mgr.request_create(
+            id,
+            320,
+            240,
+            title.into(),
+            default_geometry_hints(),
+            false,
+            WindowVisibility::Visible,
+        );
+    }
+    for (id, activation) in [
+        (9, WindowFocusActivation::ActivateNative),
+        (7, WindowFocusActivation::KeyWindowOnly),
+        (9, WindowFocusActivation::LogicalOnly),
+    ] {
+        let target = WindowFocusTarget::TopLevel {
+            frame: FrameRef::Frame(id),
+        };
+        assert_eq!(
+            mgr.focus(target, activation),
+            FocusWindowOutcome::Applied { transition: None }
+        );
+    }
+    let deferred: Vec<_> = mgr
+        .pending_creates
+        .iter()
+        .map(|pending| (pending.emacs_frame_id, pending.focus))
+        .collect();
+    assert_eq!(
+        deferred,
+        vec![(7, Some(WindowFocusActivation::KeyWindowOnly)), (9, None)]
     );
 }
 
@@ -1982,7 +2023,7 @@ fn latest_focus_request_is_the_only_deferred_target() {
     let deferred: Vec<u64> = mgr
         .pending_creates
         .iter()
-        .filter(|pending| pending.focus)
+        .filter(|pending| pending.focus.is_some())
         .map(|pending| pending.emacs_frame_id)
         .collect();
     assert_eq!(deferred, vec![9], "the latest request must win");
@@ -1999,7 +2040,7 @@ fn latest_focus_request_is_the_only_deferred_target() {
     let unchanged: Vec<u64> = mgr
         .pending_creates
         .iter()
-        .filter(|pending| pending.focus)
+        .filter(|pending| pending.focus.is_some())
         .map(|pending| pending.emacs_frame_id)
         .collect();
     assert_eq!(
@@ -2572,7 +2613,7 @@ fn pending_window_stores_all_fields() {
         override_redirect: false,
         visibility: WindowVisibility::Visible,
         position: None,
-        focus: false,
+        focus: None,
         input_focus: WindowInputFocus::RootFrame,
         appearance: neomacs_display_protocol::NativeWindowAppearance::System,
         transparent_titlebar: None,
@@ -2596,7 +2637,7 @@ fn pending_window_unicode_title() {
         override_redirect: false,
         visibility: WindowVisibility::Visible,
         position: None,
-        focus: false,
+        focus: None,
         input_focus: WindowInputFocus::RootFrame,
         appearance: neomacs_display_protocol::NativeWindowAppearance::System,
         transparent_titlebar: None,
